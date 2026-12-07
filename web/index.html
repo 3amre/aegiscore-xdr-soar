@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisCore XDR &amp; SOAR — Enterprise Security Command Center</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Auth Overlay (RBAC HMAC-SHA256 Sign-In) -->
+  <div id="auth-overlay" class="auth-overlay">
+    <div class="auth-card">
+      <div class="brand-row">
+        <div class="brand-shield">AEGIS</div>
+        <div>
+          <h1>AegisCore XDR &amp; SOAR</h1>
+          <p class="muted">Zero-Dependency Detection, Attack-Graph &amp; Microsegmentation Platform</p>
+        </div>
+      </div>
+      <form id="login-form" class="auth-form">
+        <label>
+          <span>Operator Username</span>
+          <input type="text" id="login-username" value="admin" autocomplete="username" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input type="password" id="login-password" value="AegisAdmin!2026" autocomplete="current-password" required />
+        </label>
+        <div id="login-error" class="error-banner hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Authenticate with HMAC-SHA256 Token</button>
+      </form>
+      <div class="quick-roles">
+        <span class="muted">Quick-fill RBAC profiles:</span>
+        <div class="quick-role-btns">
+          <button type="button" class="btn btn-ghost btn-xs" data-role-user="admin" data-role-pw="AegisAdmin!2026">Admin</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-role-user="analyst" data-role-pw="AegisSoc!2026">SOC Analyst</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-role-user="auditor" data-role-pw="AegisAudit!2026">Auditor (RO)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main SOC Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-shield sm">AEGIS</div>
+        <div>
+          <div class="topbar-title">AegisCore XDR &amp; SOAR</div>
+          <div class="topbar-sub">CCNP VRF/ACL Microsegmentation • Stateful Kill-Chain • Cryptographic Forensics</div>
+        </div>
+      </div>
+      <nav class="nav-tabs" id="nav-tabs">
+        <button class="nav-tab active" data-view="topology">1. Attack Graph &amp; Topology</button>
+        <button class="nav-tab" data-view="incidents">2. Incidents &amp; Telemetry</button>
+        <button class="nav-tab" data-view="analytics">3. Math Analytics &amp; MITRE</button>
+        <button class="nav-tab" data-view="rules">4. Detection-as-Code &amp; Sim</button>
+        <button class="nav-tab" data-view="soar">5. SOAR &amp; Forensic Ledger</button>
+      </nav>
+      <div class="topbar-right">
+        <span id="sse-pill" class="pill pill-ok" title="Live SSE Stream">● STREAM LIVE</span>
+        <span id="user-badge" class="pill pill-role">admin</span>
+        <button id="refresh-all-btn" class="btn btn-ghost btn-xs">Refresh</button>
+        <button id="logout-btn" class="btn btn-ghost btn-xs">Switch Role</button>
+      </div>
+    </header>
+
+    <!-- KPI Strip -->
+    <section class="kpi-strip" id="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Monitored Assets</span>
+        <strong class="kpi-value" id="kpi-assets">-</strong>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <span class="kpi-label">Compromised Nodes</span>
+        <strong class="kpi-value" id="kpi-compromised">-</strong>
+      </div>
+      <div class="kpi-card kpi-warn">
+        <span class="kpi-label">Open Kill-Chains</span>
+        <strong class="kpi-value" id="kpi-incidents">-</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Telemetry Events</span>
+        <strong class="kpi-value" id="kpi-events">-</strong>
+      </div>
+      <div class="kpi-card kpi-info">
+        <span class="kpi-label">Active Containments</span>
+        <strong class="kpi-value" id="kpi-containments">-</strong>
+      </div>
+      <div class="kpi-card kpi-ok">
+        <span class="kpi-label">SHA-256 Audit Chain</span>
+        <strong class="kpi-value" id="kpi-ledger">-</strong>
+      </div>
+    </section>
+
+    <main class="main-content">
+      <!-- VIEW 1: TOPOLOGY & ATTACK GRAPH -->
+      <section id="view-topology" class="view active">
+        <div class="grid-2-wide">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Enterprise L3/L4 Attack-Graph &amp; Blast-Radius Visualizer</h2>
+                <p class="muted">Click any asset node to compute BFS blast radius, or click an ACL edge to simulate a microsegmentation cut.</p>
+              </div>
+              <div class="panel-actions">
+                <select id="graph-source-select" class="select-sm"></select>
+                <button id="clear-sim-cuts-btn" class="btn btn-ghost btn-xs">Reset Sim Cuts</button>
+              </div>
+            </div>
+            <div class="graph-legend">
+              <span class="leg-item"><i class="dot dot-clean"></i>Clean</span>
+              <span class="leg-item"><i class="dot dot-suspicious"></i>Suspicious</span>
+              <span class="leg-item"><i class="dot dot-compromised"></i>Compromised</span>
+              <span class="leg-item"><i class="dot dot-contained"></i>Contained (VLAN 99)</span>
+              <span class="leg-item"><i class="line-attack"></i>Dijkstra Attack Path</span>
+              <span class="leg-item"><i class="line-sim"></i>Simulated Cut</span>
+            </div>
+            <div id="attack-graph-wrap" class="svg-wrap"></div>
+          </div>
+
+          <div class="stack-col">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>What-If Microsegmentation Impact</h3>
+                <span id="sim-cut-count" class="pill pill-info">0 simulated cuts</span>
+              </div>
+              <div id="blast-metrics" class="blast-metrics"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Edmonds-Karp Min-Cut ACL Recommendations</h3>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>ACL Edge</th>
+                      <th>Ports</th>
+                      <th>Drop %</th>
+                      <th>Score</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="min-cut-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Dijkstra Shortest Attack Paths</h3>
+              </div>
+              <div id="attack-paths-list" class="paths-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: INCIDENTS & TELEMETRY -->
+      <section id="view-incidents" class="view">
+        <div class="grid-2-equal">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Correlated Multi-Stage Kill-Chain Incidents</h2>
+                <p class="muted">Sliding-window cross-asset pivot correlation (W = 1800s)</p>
+              </div>
+              <button id="recorrelate-btn" class="btn btn-primary btn-xs">Run Correlator</button>
+            </div>
+            <div id="incidents-container" class="incidents-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Live Telemetry Feed</h2>
+                <p class="muted">Normalized NetFlow, DNS, Kerberos/NTLM, Process &amp; Lateral Events</p>
+              </div>
+              <div class="panel-actions">
+                <select id="telemetry-type-filter" class="select-sm">
+                  <option value="ALL">All Event Types</option>
+                  <option value="DNS_QUERY">DNS_QUERY</option>
+                  <option value="NETFLOW">NETFLOW</option>
+                  <option value="AUTH_KERBEROS">AUTH_KERBEROS</option>
+                  <option value="AUTH_NTLM">AUTH_NTLM</option>
+                  <option value="PROCESS_EXEC">PROCESS_EXEC</option>
+                  <option value="SMB_LATERAL">SMB_LATERAL</option>
+                  <option value="HTTP_EGRESS">HTTP_EGRESS</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-scroll tall">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time (UTC)</th>
+                    <th>Type</th>
+                    <th>Src -&gt; Dst</th>
+                    <th>Payload / Process</th>
+                    <th>H(X) / Z</th>
+                    <th>Sev</th>
+                  </tr>
+                </thead>
+                <tbody id="telemetry-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: STATISTICAL ANALYTICS & MITRE -->
+      <section id="view-analytics" class="view">
+        <div class="grid-2-equal">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>EWMA Egress Baseline &amp; Z-Score Spike Detection</h2>
+                <p class="muted">60s outbound byte buckets with adaptive EWMA (&alpha;=0.25) and &plusmn;2.8&sigma; envelope</p>
+              </div>
+            </div>
+            <div id="ewma-chart-wrap" class="svg-wrap"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>MITRE ATT&amp;CK Tactic &amp; Rule Coverage Heatmap</h2>
+                <p class="muted">Active Detection-as-Code rules &amp; observed telemetry hit intensity</p>
+              </div>
+            </div>
+            <div id="mitre-heatmap" class="mitre-grid"></div>
+          </div>
+        </div>
+
+        <div class="grid-2-equal mt-16">
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Shannon Entropy DNS Tunneling / DGA Scoring</h3>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Domain Query</th>
+                    <th>Source</th>
+                    <th>H(X) Bits</th>
+                    <th>Len</th>
+                    <th>Risk</th>
+                  </tr>
+                </thead>
+                <tbody id="dns-entropy-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>C2 Periodic Beacon Jitter Analysis (CV = s / &mu;)</h3>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Source -&gt; External</th>
+                    <th>Samples</th>
+                    <th>Mean &Delta;t</th>
+                    <th>CV</th>
+                    <th>Beacon Score</th>
+                  </tr>
+                </thead>
+                <tbody id="beacon-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: DETECTION-AS-CODE & ADVERSARY SIM -->
+      <section id="view-rules" class="view">
+        <div class="grid-2-equal">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Detection-as-Code DSL Catalog</h2>
+                <p class="muted">Select a rule to inspect, dry-run test, or tune false-positive thresholds.</p>
+              </div>
+            </div>
+            <div class="table-scroll tall">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Rule Title</th>
+                    <th>Type</th>
+                    <th>MITRE</th>
+                    <th>Hits</th>
+                    <th>Sev</th>
+                  </tr>
+                </thead>
+                <tbody id="rules-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="stack-col">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Rule DSL Editor &amp; Live Dry-Run Tester</h3>
+                <div class="panel-actions">
+                  <button id="test-rule-btn" class="btn btn-ghost btn-xs">Dry-Run Test</button>
+                  <button id="save-rule-btn" class="btn btn-primary btn-xs">Save Rule</button>
+                </div>
+              </div>
+              <div class="form-grid">
+                <label><span>Rule ID</span><input id="rule-id-input" type="text" value="AEGIS-CUSTOM-201" /></label>
+                <label><span>Severity</span>
+                  <select id="rule-sev-input">
+                    <option>CRITICAL</option>
+                    <option selected>HIGH</option>
+                    <option>MEDIUM</option>
+                    <option>LOW</option>
+                  </select>
+                </label>
+                <label class="span-2"><span>Rule Title</span><input id="rule-title-input" type="text" value="Custom Suspicious Outbound SMB or High-Entropy DNS" /></label>
+                <label><span>Type</span>
+                  <select id="rule-type-input">
+                    <option value="SINGLE_EVENT">SINGLE_EVENT</option>
+                    <option value="THRESHOLD">THRESHOLD</option>
+                  </select>
+                </label>
+                <label><span>MITRE Technique</span><input id="rule-mitre-input" type="text" value="T1048.003" /></label>
+                <label class="span-2"><span>JSON DSL Definition</span>
+                  <textarea id="rule-dsl-input" rows="8" spellcheck="false"></textarea>
+                </label>
+              </div>
+              <div id="rule-test-output" class="code-box muted">Click "Dry-Run Test" to evaluate the DSL predicate against live SQLite telemetry.</div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Adversary Campaign &amp; Noise Simulator</h3>
+              </div>
+              <p class="muted mb-8">Inject synthetic multi-stage APT campaigns or benign enterprise noise to validate detection coverage and false-positive resilience.</p>
+              <div class="sim-buttons">
+                <button class="btn btn-danger btn-sm sim-trigger" data-scenario="FULL_APT_KILLCHAIN">Inject APT: Finance Kerberoast -&gt; DB Exfil</button>
+                <button class="btn btn-warn btn-sm sim-trigger" data-scenario="DNS_TUNNEL_EXFIL">Inject APT: High-Entropy DNS Tunnel &amp; Beacon</button>
+                <button class="btn btn-ghost btn-sm sim-trigger" data-scenario="BENIGN_NOISE_STRESS">Inject Benign Corporate Noise &amp; Backups</button>
+              </div>
+              <div id="sim-status-box" class="code-box mt-8 hidden"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: SOAR & FORENSIC LEDGER -->
+      <section id="view-soar" class="view">
+        <div class="grid-2-equal">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>SOAR Containment &amp; Network Policy Diffs</h2>
+                <p class="muted">Generate Cisco IOS-XE Extended ACLs, VLAN 99 Quarantine, and Linux nftables</p>
+              </div>
+            </div>
+            <div class="soar-builder">
+              <select id="soar-action-select" class="select-sm">
+                <option value="CISCO_ACL_BLOCK">CISCO_ACL_BLOCK (Extended ACL Cut)</option>
+                <option value="NFTABLES_DROP">NFTABLES_DROP (Linux Host Containment)</option>
+                <option value="QUARANTINE_VLAN99">QUARANTINE_VLAN99 (Full Host Isolation)</option>
+              </select>
+              <select id="soar-asset-select" class="select-sm"></select>
+              <select id="soar-edge-select" class="select-sm"></select>
+              <button id="propose-playbook-btn" class="btn btn-primary btn-xs">Generate Playbook</button>
+            </div>
+            <div id="playbooks-list" class="playbooks-list"></div>
+          </div>
+
+          <div class="stack-col">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Tamper-Evident SHA-256 Forensic Audit Chain</h2>
+                  <p class="muted">Cryptographically linked append-only ledger</p>
+                </div>
+                <div class="panel-actions">
+                  <button id="verify-ledger-btn" class="btn btn-primary btn-xs">Verify SHA-256 Chain</button>
+                  <button id="tamper-probe-btn" class="btn btn-danger btn-xs">Run Savepoint Tamper Probe</button>
+                </div>
+              </div>
+              <div id="ledger-verify-banner" class="ledger-banner"></div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Seq</th>
+                      <th>Actor</th>
+                      <th>Action</th>
+                      <th>Prev Hash</th>
+                      <th>Entry Hash</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ledger-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Enterprise Config Artifacts (Cisco IOS-XE &amp; nftables)</h3>
+                <select id="artifact-select" class="select-sm"></select>
+              </div>
+              <pre id="artifact-viewer" class="code-box tall-pre"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

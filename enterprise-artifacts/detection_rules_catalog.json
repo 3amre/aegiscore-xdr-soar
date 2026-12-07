@@ -1,0 +1,221 @@
+[
+  {
+    "rule_id": "AEG-RULE-001",
+    "title": "Encoded PowerShell Execution via Phishing Dropper",
+    "description": "Detects obfuscated PowerShell invocation (-enc / FromBase64String) on corporate endpoints.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Execution",
+    "mitre_technique": "T1059.001",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "Tune out signed SCCM/Intune deployment wrappers running from C:\\Program Files.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "PROCESS_EXEC"},
+        {"field": "domain_or_process", "op": "regex", "value": "(?i)(powershell|pwsh).*(-enc|-encodedcommand|frombase64|iex)"}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-002",
+    "title": "Internal Network Service Sweep (Port Scan)",
+    "description": "Flags rapid multi-destination or multi-port reconnaissance probes from a single internal asset.",
+    "enabled": true,
+    "severity": "MEDIUM",
+    "mitre_tactic": "Discovery",
+    "mitre_technique": "T1046",
+    "rule_type": "THRESHOLD",
+    "false_positive_notes": "Exclude authorized vulnerability scanners in VLAN 50 (AEGIS-SIEM-01).",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "NETFLOW"},
+        {"field": "bytes_out", "op": "lte", "value": 512},
+        {"field": "dst_port", "op": "in", "value": [22, 88, 135, 389, 445, 3389, 5432, 5985]}
+      ],
+      "group_by": "src_asset_id",
+      "window_sec": 300,
+      "count_gte": 3
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-003",
+    "title": "Kerberoasting RC4 TGS Ticket Surge",
+    "description": "Detects bursts of Kerberos TGS requests targeting service SPNs indicative of offline cracking.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Credential Access",
+    "mitre_technique": "T1558.003",
+    "rule_type": "THRESHOLD",
+    "false_positive_notes": "Monitor rc4_downgrade flag; legitimate modern AD services use AES256-CTS.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "AUTH_KERBEROS"},
+        {"field": "domain_or_process", "op": "icontains", "value": "RC4_HMAC"}
+      ],
+      "group_by": "src_asset_id",
+      "window_sec": 600,
+      "count_gte": 2
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-004",
+    "title": "NTLM Password Spray Across Core Assets",
+    "description": "Detects repeated failed NTLM authentications from a workstation or bastion within 5 minutes.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Credential Access",
+    "mitre_technique": "T1110.003",
+    "rule_type": "THRESHOLD",
+    "false_positive_notes": "Ignore single typos; threshold >= 3 suppresses normal user lockouts.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "AUTH_NTLM"},
+        {"field": "domain_or_process", "op": "icontains", "value": "LOGON_FAILURE"}
+      ],
+      "group_by": "src_asset_id",
+      "window_sec": 300,
+      "count_gte": 3
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-005",
+    "title": "LSASS Credential Memory Dump Attempt",
+    "description": "Detects comsvcs.dll MiniDump or mimikatz-style access targeting lsass.exe.",
+    "enabled": true,
+    "severity": "CRITICAL",
+    "mitre_tactic": "Credential Access",
+    "mitre_technique": "T1003.001",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "Very low FP; whitelist signed EDR memory integrity checks only.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "PROCESS_EXEC"},
+        {"field": "domain_or_process", "op": "regex", "value": "(?i)(lsass|comsvcs\\.dll.*minidump|sekurlsa)"}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-006",
+    "title": "SMB Admin Share Lateral Movement (C$/ADMIN$)",
+    "description": "Detects cross-VLAN SMB 445 administrative share access toward Identity or Data tiers.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Lateral Movement",
+    "mitre_technique": "T1021.002",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "Restrict legitimate admin tools to ADM-JUMP-01 with MFA enforcement.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "SMB_LATERAL"},
+        {"field": "dst_port", "op": "eq", "value": 445},
+        {"field": "dst_ip", "op": "cidr_match", "value": "10.30.0.0/16"}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-007",
+    "title": "WinRM Remote Execution to Tier-0 / Crown Jewel",
+    "description": "Detects PowerShell Remoting / WinRM (5985/5986) toward Domain Controllers or SQL servers.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Lateral Movement",
+    "mitre_technique": "T1021.006",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "Baseline Ansible/automation service accounts before enforcing auto-containment.",
+    "dsl": {
+      "all": [
+        {"field": "dst_port", "op": "in", "value": [5985, 5986]},
+        {"field": "dst_ip", "op": "cidr_match", "value": "10.30.0.0/14"}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-008",
+    "title": "SSH Lateral Hop Into Database VLAN 40",
+    "description": "Detects unexpected SSH session from compromised core host into Crown-Jewel VLAN 40.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Lateral Movement",
+    "mitre_technique": "T1021.004",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "Exclude scheduled immutable backup pulls from VAULT-BAK-01.",
+    "dsl": {
+      "all": [
+        {"field": "dst_port", "op": "eq", "value": 22},
+        {"field": "dst_ip", "op": "cidr_match", "value": "10.40.40.0/24"},
+        {"field": "src_ip", "op": "neq", "value": "10.10.10.50"}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-009",
+    "title": "High-Entropy DNS Tunneling / DGA Exfiltration",
+    "description": "Flags DNS queries with Shannon entropy >= 3.55 bits/char indicative of covert exfiltration.",
+    "enabled": true,
+    "severity": "CRITICAL",
+    "mitre_tactic": "Exfiltration",
+    "mitre_technique": "T1048.003",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "DKIM/SPF TXT lookups and CDN hash subdomains may reach ~3.4; 3.55+ avoids CDN noise.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "DNS_QUERY"},
+        {"field": "entropy_score", "op": "gte", "value": 3.55}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-010",
+    "title": "EWMA Statistical Egress Volume Spike (Z >= 3.0)",
+    "description": "Detects outbound byte anomalies exceeding 3 standard deviations above EWMA host baseline.",
+    "enabled": true,
+    "severity": "CRITICAL",
+    "mitre_tactic": "Exfiltration",
+    "mitre_technique": "T1041",
+    "rule_type": "SINGLE_EVENT",
+    "false_positive_notes": "EWMA adapts automatically to nightly backup windows; verify z_score >= 3.0.",
+    "dsl": {
+      "all": [
+        {"field": "z_score", "op": "gte", "value": 3.0},
+        {"field": "bytes_out", "op": "gte", "value": 500000}
+      ]
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-011",
+    "title": "Periodic HTTPS C2 Beacon Channel",
+    "description": "Flags repeated outbound TLS 443 flows to external IP addresses exhibiting C2 cadence.",
+    "enabled": true,
+    "severity": "HIGH",
+    "mitre_tactic": "Command and Control",
+    "mitre_technique": "T1071.001",
+    "rule_type": "THRESHOLD",
+    "false_positive_notes": "Combine with Coefficient of Variation (CV <= 0.18) in analytics_math to filter browsers.",
+    "dsl": {
+      "all": [
+        {"field": "event_type", "op": "eq", "value": "HTTP_EGRESS"},
+        {"field": "dst_port", "op": "eq", "value": 443},
+        {"field": "dst_ip", "op": "cidr_match", "value": "198.51.100.0/24"}
+      ],
+      "group_by": "src_asset_id",
+      "window_sec": 900,
+      "count_gte": 4
+    }
+  },
+  {
+    "rule_id": "AEG-RULE-012",
+    "title": "APT Multi-Stage Kill Chain (Recon -> Creds -> Lateral -> Exfil)",
+    "description": "Stateful sequence rule correlating full attacker progression across segmented VLANs.",
+    "enabled": true,
+    "severity": "CRITICAL",
+    "mitre_tactic": "Exfiltration",
+    "mitre_technique": "T1041",
+    "rule_type": "SEQUENCE",
+    "false_positive_notes": "Requires >= 3 ordered kill-chain stages within 1800s; near-zero false positive rate.",
+    "dsl": {
+      "stages": ["RECON", "CREDENTIAL_ACCESS", "LATERAL_MOVEMENT", "EXFILTRATION"],
+      "window_sec": 1800,
+      "min_stages": 3
+    }
+  }
+]
